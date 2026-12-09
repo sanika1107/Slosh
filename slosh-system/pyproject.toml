@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "slosh"
+version = "0.2.0"
+description = "SLO-aware semantic load shedding for LLM-backed continuous queries over text streams"
+requires-python = ">=3.10"
+dependencies = [
+  "aiokafka>=0.11,<0.14",
+  "aiohttp>=3.9",
+  "numpy>=1.26",
+  "pandas>=2.1",
+  "scikit-learn>=1.4",
+  "scipy>=1.11",
+  "pyyaml>=6.0",
+  "matplotlib>=3.8",
+]
+
+[project.optional-dependencies]
+hf = ["datasets>=2.19"]
+dashboard = ["streamlit>=1.35"]
+test = ["pytest>=8.0"]
+
+[tool.setuptools]
+packages = ["slosh", "slosh.sources"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = [
+  "integration: needs a real Kafka broker; runs only when SLOSH_KAFKA is set (e.g. SLOSH_KAFKA=localhost:9092)",
+  "slow: long soak test; runs only with --runslow",
+]

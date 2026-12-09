@@ -1,0 +1,22 @@
+# Settings for the automated tests and a quick smoke run.
+# Uses the AG News CSV files in data/ag_news (no Hugging Face download) and short runs.
+#   python -m slosh.run --config configs/local-test.yaml --set policy.name=slosh
+
+dataset:
+  source: csv
+  csv_dir: data/ag_news
+  eval_items: 1200
+  warmup_items: 2000
+
+window:
+  length_s: 10
+  deadline_s: 5
+
+workload:
+  duration_s: 150
+  mmpp: {burst_factor: 4.0, mean_normal_s: 40, mean_burst_s: 20}
+  step: {at_s: 50, factor: 3.0}
+  flash: {at_s: 50, duration_s: 40, factor: 4.0, class: 1, class_share: 0.8}
+
+policy:
+  max_drain_s: 120

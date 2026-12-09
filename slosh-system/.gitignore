@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.kafka/
+cache/
+runs/*
+!runs/.gitkeep
+data/ag_news/*.csv
+data/*.csv
+# recordings of public streams never enter the repository (E-3, R-OPS-1)
+data/traces/*
+!data/traces/.gitkeep
+.DS_Store

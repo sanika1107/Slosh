@@ -1,0 +1,11 @@
+aiokafka>=0.11,<0.14
+aiohttp>=3.9
+numpy>=1.26
+pandas>=2.1
+scikit-learn>=1.4
+scipy>=1.11           # paired statistics (slosh/stats.py); also a dependency of scikit-learn
+pyyaml>=6.0
+matplotlib>=3.8
+datasets>=2.19        # downloads AG News / TweetEval / IMDB from Hugging Face on first use
+streamlit>=1.35       # live dashboard (optional)
+pytest>=8.0           # tests (optional)

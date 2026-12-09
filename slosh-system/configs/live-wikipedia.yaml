@@ -1,0 +1,31 @@
+# Optional second source: English Wikipedia edit summaries (task wiki_edit_type), as a replication
+# of the Bluesky protocol. Use it with every command:
+#   python -m slosh.<tool> --config configs/live-wikipedia.yaml ...
+# Wikimedia asks clients to identify themselves: put a real contact address in capture.user_agent
+# below before capturing (the tool refuses to start while it still says you@example.com).
+dataset:
+  task: wiki_edit_type
+  source: trace
+  warmup_items: 1500
+  max_chars: 500
+  trace: {dir: data/traces, eval: wiki-eval, warmup: wiki-warm}
+
+models:
+  tier2: {model: qwen2.5:0.5b, concurrency: 4}
+  tier3: {model: qwen2.5:3b, concurrency: 2}
+
+window: {length_s: 20, deadline_s: 10}
+
+workload:
+  kind: recorded
+  recorded: {start_s: 0.0, end_s: null, speed: 1.0, target_mean_rate: null, label: null}
+
+policy:
+  max_drain_s: 300
+  peak_rate_hint: 6.0       # live mode only: about 2.4 x the reference throughput from `slosh.calibrate`; edit after calibrating
+
+capture:
+  source: wikipedia
+  user_agent: "slosh-research/0.2 (contact: you@example.com)"   # REPLACE with a real contact address
+  min_chars: 10             # edit summaries are short
+  min_words: 2

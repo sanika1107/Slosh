@@ -1,0 +1,136 @@
+# SLOSH default configuration.
+#
+# Every key can be overridden in two ways:
+#   * an extra YAML file:            --config configs/gpu.yaml
+#   * a single key on the command:   --set policy.name=reference_only --set workload.kind=flash
+# Later sources win. Unknown keys are rejected so that typos fail loudly.
+
+run:
+  name: null                 # run folder under out_dir; default <workload>_<policy>_s<seed>_<time>
+  out_dir: runs
+  seed: 1                    # controls the arrival schedule and every random routing decision
+
+kafka:
+  bootstrap: localhost:9092
+  topic: null                # input topic; default slosh-in-<run name>
+  results_topic: slosh-results
+  partitions: 3
+
+dataset:
+  task: ag_news              # ag_news | tweet_sentiment | imdb | bluesky_topic | wiki_edit_type
+  source: csv                # csv | huggingface | trace  (huggingface needs `pip install datasets`)
+  csv_dir: data/ag_news      # for source=csv: folder holding train.csv and test.csv (scripts/get_data.sh)
+  eval_items: 3000           # evaluation pool replayed into the stream (and labelled once by the reference model)
+  warmup_items: 2000         # labelled training items used to warm-start the Tier-1 proxy
+  max_chars: 500             # texts are truncated to this many characters
+  sample_seed: 7             # fixes which items form the pools, independently of run.seed
+  cache_dir: cache
+  trace:
+    dir: data/traces         # folder holding <name>.jsonl recordings
+    eval: null               # recording used as evaluation pool and replay source
+    warmup: null             # a different, earlier recording that warm-starts the Tier-1 proxy
+    max_items: null          # optional cap on items taken from a recording (first N by id)
+
+models:
+  tier2:                     # small LLM
+    backend: ollama          # ollama | openai  (openai = vLLM, llama.cpp server, or any OpenAI-compatible API with logprobs)
+    base_url: http://localhost:11434
+    model: qwen2.5:0.5b
+    concurrency: 4           # requests in flight; keep <= OLLAMA_NUM_PARALLEL
+    timeout_s: 60
+    api_key: null
+    max_tokens: 1
+    keep_alive: 60m
+    temperature_scale: auto  # auto = use the value fitted by `python -m slosh.calibrate`, else 1.0
+  tier3:                     # reference LLM
+    backend: ollama
+    base_url: http://localhost:11434
+    model: qwen2.5:3b
+    concurrency: 2
+    timeout_s: 120
+    api_key: null
+    max_tokens: 1
+    keep_alive: 60m
+    temperature_scale: 1.0   # the reference model is never rescaled: its argmax defines the reference label
+
+window:
+  length_s: 20               # tumbling window length T
+  deadline_s: 10             # every window result is due D seconds after the window closes
+  grace_s: 1.0               # wait this long after a window ends for records still in transit
+  guard_margin_s: 0.5        # the deadline guard fires this long before the deadline
+  confidence: 0.95           # level of the confidence intervals reported with each window
+
+policy:
+  name: slosh                # slosh | reference_only | static_cascade | ocl_style | load_adaptive | random_shed | proxy_only
+  conf_bins: [0.5, 0.7, 0.85]  # proxy-confidence bin edges; strata are (proxy label, confidence bin)
+  tau1: 0.85                 # proxy-confidence threshold for escalation (baselines; SLOSH when adapt_eligibility=false)
+  tau2: 0.8                  # small-LLM confidence below which an item is deferred to the reference LLM
+  alpha: 0.05                # audit rate; the floor when adapt_alpha=true
+  pi_min: 0.05               # floor on stratum keep probabilities
+  control_interval_s: 1.0    # controller period Delta
+  V: auto                    # accuracy/backlog trade-off; auto derives it from the deadline and measured service times
+  beta: 5.0                  # weight of the deadline virtual queue Z(t) in the price of inference work (seconds)
+  gamma: 0.0                 # standing price of inference work (seconds)
+  free_backlog_frac: 0.4     # backlog up to this fraction of the deadline slack (D - grace - margin) is not priced
+  epsilon: 0.05              # target fraction of windows that need the deadline guard
+  stats_half_life_s: 120     # forgetting horizon of the controller's disagreement statistics
+  stratify: true             # false = one keep probability for every eligible item (ablation)
+  adapt_eligibility: true    # false = fixed tau1 eligibility (ablation)
+  adapt_alpha: true          # false = audit rate fixed at alpha (ablation)
+  use_virtual_queue: true    # false = drop Z(t) from the price (ablation)
+  deadline_guard: true       # false = always wait for every escalated item (ablation)
+  estimator: slosh           # slosh | naive  (naive = count final labels; ablation)
+  proxy_online_update: true  # update the proxy from reference labels as they arrive
+  max_drain_s: 600           # after the stream ends, give up on windows still unfinished after this long
+  peak_rate_hint: null       # items/s; lets the engine derive V in live mode where no schedule exists
+  load_adaptive:
+    tier3_max_backlog_s: 3.0 # use the reference LLM while its backlog is below this
+    tier2_max_backlog_s: 6.0 # otherwise use the small LLM while its backlog is below this; else the proxy
+  random_shed:
+    target_backlog_s: 5.0    # feedback controller keeps the reference backlog near this
+    gain: 0.05
+
+workload:
+  kind: mmpp                 # steady | mmpp | step | flash | trace | recorded
+  rate_unit: ref_capacity    # ref_capacity = multiples of the measured reference-LLM throughput; items_per_s = absolute
+  base_rate: 0.6
+  duration_s: 600
+  mmpp: {burst_factor: 4.0, mean_normal_s: 90, mean_burst_s: 30}
+  step: {at_s: 150, factor: 3.0}
+  flash: {at_s: 150, duration_s: 90, factor: 4.0, class: 1, class_share: 0.8}
+  trace: {path: data/AzureLLMInferenceTrace_conv.csv, column: TIMESTAMP}
+  recorded:
+    start_s: 0.0             # excerpt start, seconds from the first item of the recording
+    end_s: null              # excerpt end; null = end of the recording
+    speed: 1.0               # time compression: 2.0 replays twice as fast (doubles every rate)
+    target_mean_rate: null   # alternative to speed, in workload.rate_unit units; derives the speed
+    label: null              # name in result tables, e.g. surge; default recorded_<start>-<end>
+
+capture:
+  source: bluesky            # bluesky | wikipedia
+  name: null                 # trace name (file <dataset.trace.dir>/<name>.jsonl)
+  duration_s: null           # stop after this many seconds; null = until interrupted
+  keep_fraction: null        # REQUIRED to record or publish; choose with --probe. Hash-based thinning in (0, 1]
+  langs: [en]                # primary language subtags to keep
+  accept_missing_lang: false # keep posts without a language tag
+  min_chars: 20              # minimum characters after sanitising
+  min_words: 3               # minimum alphabetic words after sanitising
+  exclude_replies: false
+  user_agent: "slosh-research/0.2 (contact: you@example.com)"   # set a real contact address
+  queue_size: 10000
+  stall_timeout_s: 30
+  first_event_timeout_s: 60
+  rewind_s: 5.0              # resume this many seconds before the last event (Bluesky cursor)
+  dedupe_window: 200000      # kept keys remembered for removing reconnect overlap
+  gap_silence_s: 5.0         # inbound silence on an open connection recorded as a gap (0 = off); see docs/deviations.md
+  backoff: {initial_s: 1.0, max_s: 60.0}
+  bluesky:
+    hosts: [jetstream1.us-east.bsky.network, jetstream2.us-east.bsky.network,
+            jetstream1.us-west.bsky.network, jetstream2.us-west.bsky.network]
+    collection: app.bsky.feed.post
+  wikipedia:
+    url: https://stream.wikimedia.org/v2/stream/recentchange
+    wiki: enwiki
+    namespaces: [0]
+    include_bots: false
+    include_types: [edit, new]

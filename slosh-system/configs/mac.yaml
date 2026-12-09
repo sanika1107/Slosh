@@ -1,0 +1,32 @@
+# Suggested settings for an Apple Silicon MacBook running Ollama locally.
+# Use it with every command so that all steps share the same evaluation pool:
+#   python -m slosh.calibrate --config configs/mac.yaml
+#   python -m slosh.reference --config configs/mac.yaml
+#   python -m slosh.run       --config configs/mac.yaml --set workload.kind=flash
+#
+# 8 GB RAM:  tier2 qwen2.5:0.5b, tier3 qwen2.5:1.5b or qwen2.5:3b
+# 16 GB RAM: tier2 qwen2.5:1.5b, tier3 qwen2.5:7b (better reference, ~2-3x slower)
+
+models:
+  tier2:
+    model: qwen2.5:0.5b
+    concurrency: 4
+  tier3:
+    model: qwen2.5:3b
+    concurrency: 2
+
+dataset:
+  eval_items: 1500          # the reference model labels these once (about 10 minutes at 2-3 items/s)
+
+window:
+  length_s: 20
+  deadline_s: 10
+
+workload:
+  duration_s: 300
+  mmpp: {burst_factor: 4.0, mean_normal_s: 60, mean_burst_s: 30}
+  step: {at_s: 100, factor: 3.0}
+  flash: {at_s: 100, duration_s: 60, factor: 4.0, class: 1, class_share: 0.8}
+
+policy:
+  max_drain_s: 300
