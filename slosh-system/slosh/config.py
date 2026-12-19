@@ -9,6 +9,7 @@ import pathlib
 import re
 import time
 from typing import Any, Iterable
+from urllib.parse import urlsplit
 
 import yaml
 
@@ -90,8 +91,16 @@ def apply_api_keys(cfg: dict) -> None:
     key = os.environ.get("OLLAMA_API_KEY") or _dotenv().get("OLLAMA_API_KEY")
     for tier in ("tier2", "tier3"):
         t = cfg.get("models", {}).get(tier) or {}
-        if not t.get("api_key") and key and "ollama.com" in str(t.get("base_url", "")):
+        if not t.get("api_key") and key and is_ollama_cloud(str(t.get("base_url", ""))):
             t["api_key"] = key
+
+
+def is_ollama_cloud(url: str) -> bool:
+    """True only for https://ollama.com or a subdomain of it, so the key is never sent elsewhere
+    (e.g. to http://ollama.com.example.net) or over plain HTTP."""
+    u = urlsplit(url)
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and (host == "ollama.com" or host.endswith(".ollama.com"))
 
 
 def redacted(cfg: dict) -> dict:
