@@ -5,11 +5,17 @@ token; the label is the letter with the highest log-probability among the top
 alternatives at the first position that contains an option letter, and the
 confidence is that letter's probability renormalized over the option letters.
 Greedy decoding makes the reference label a deterministic function of the text.
+
+Servers that return no log-probabilities (e.g. Ollama Cloud) are used with `logprobs: false`:
+the model writes a short answer, the first option letter in it is the label, and its
+confidence is 1.0. The small LLM then never defers to the reference model on low confidence;
+see docs/deviations.md.
 """
 from __future__ import annotations
 
 import asyncio
 import math
+import re
 import time
 from dataclasses import dataclass
 
@@ -97,8 +103,25 @@ class LLMClient:
     def _messages(self, text: str) -> list[dict]:
         return [{"role": "system", "content": self.system}, {"role": "user", "content": user_prompt(self.task, text)}]
 
+    @property
+    def uses_logprobs(self) -> bool:
+        return bool(self.cfg.get("logprobs", True))
+
+    def _text_positions(self, answer: str) -> list[list[tuple[str, float]]]:
+        """A text answer as one position holding its first option letter with probability 1."""
+        valid = LETTERS[: self.task.n_classes]
+        for m in re.finditer(r"[A-Z]", answer or ""):
+            ch = m.group(0)
+            before = answer[m.start() - 1] if m.start() else " "
+            after = answer[m.end()] if m.end() < len(answer) else " "
+            if ch in valid and not before.isalpha() and not after.isalpha():
+                return [[(ch, 0.0)]]
+        return []
+
     async def _request(self, text: str) -> list[list[tuple[str, float]]]:
         c = self.cfg
+        if not self.uses_logprobs:
+            return self._text_positions(await self._request_text(text))
         timeout = aiohttp.ClientTimeout(total=float(c["timeout_s"]))
         headers = {"Authorization": f"Bearer {c['api_key']}"} if c.get("api_key") else {}
         if c["backend"] == "ollama":
@@ -130,6 +153,25 @@ class LLMClient:
             return [[(t["token"], t["logprob"]) for t in (e.get("top_logprobs") or [e])] for e in entries]
         content = ((data.get("choices") or [{}])[0].get("logprobs") or {}).get("content") or []
         return [[(t["token"], t["logprob"]) for t in (e.get("top_logprobs") or [e])] for e in content]
+
+    async def _request_text(self, text: str) -> str:
+        c = self.cfg
+        timeout = aiohttp.ClientTimeout(total=float(c["timeout_s"]))
+        headers = {"Authorization": f"Bearer {c['api_key']}"} if c.get("api_key") else {}
+        n = int(c.get("max_tokens", 4))
+        if c["backend"] == "ollama":
+            payload = {"model": c["model"], "messages": self._messages(text), "stream": False, "think": False,
+                       "options": {"temperature": 0, "num_predict": n, "seed": 0}}
+        else:
+            payload = {"model": c["model"], "messages": self._messages(text), "max_tokens": n, "temperature": 0}
+        async with self.session.post(self.url, json=payload, headers=headers, timeout=timeout) as resp:
+            if resp.status != 200:
+                body = (await resp.text())[:300]
+                raise RuntimeError(f"HTTP {resp.status} from {self.url}: {body}")
+            data = await resp.json()
+        if c["backend"] == "ollama":
+            return (data.get("message") or {}).get("content") or ""
+        return ((data.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
 
     async def classify(self, text: str, retries: int = 2) -> LLMResult:
         error = None
@@ -169,11 +211,16 @@ class LLMClient:
             if isinstance(exc, aiohttp.ClientConnectorError):
                 hint = f"\n  Nothing is listening at {self.cfg['base_url']}. Is the model server running?"
             raise RuntimeError(f"Model '{self.name}' failed its health check: {exc}{hint}") from exc
+        if not positions and not self.uses_logprobs:
+            raise RuntimeError(
+                f"Model '{self.name}' did not answer with an option letter. Use an instruction-following, "
+                "non-reasoning model, or raise models.<tier>.max_tokens."
+            )
         if not positions:
             raise RuntimeError(
                 f"Model server for '{self.name}' returned no log-probabilities. SLOSH needs them for confidence "
                 "scores. Upgrade Ollama to a recent release, or use a server that supports logprobs "
-                "(vLLM, llama.cpp server)."
+                "(vLLM, llama.cpp server), or set models.<tier>.logprobs: false."
             )
         if parse_positions(positions, self.task.n_classes, 1.0) is None:
             tokens = [t for t, _ in positions[0][:8]]

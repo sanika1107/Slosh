@@ -22,6 +22,7 @@ import time
 import aiohttp
 import numpy as np
 
+from .sources.base import client_ssl_context
 from .config import add_common_args, calibration_path, load_config
 from .kafka_utils import check_broker
 from .llm import LLMClient
@@ -94,7 +95,7 @@ async def calibrate(cfg: dict, n_items: int | None) -> dict:
     out: dict = {"task": task.name, "created": time.strftime("%Y-%m-%d %H:%M:%S"),
                  "proxy_accuracy": proxy_acc}
     sample = throughput_sample(pool)
-    async with aiohttp.ClientSession() as session:
+    async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=client_ssl_context())) as session:
         res = {}
         for tier in (2, 3):
             tcfg = cfg["models"][f"tier{tier}"]

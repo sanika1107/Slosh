@@ -1,0 +1,13 @@
+# Theme for the SLOSH monitor (streamlit run dashboard/app.py, from this folder).
+[theme]
+base = "light"
+primaryColor = "#1b64be"
+backgroundColor = "#f7f6f2"
+secondaryBackgroundColor = "#efede6"
+textColor = "#1d1d1b"
+borderColor = "#e2dfd6"
+baseRadius = "small"
+showSidebarBorder = true
+
+[browser]
+gatherUsageStats = false

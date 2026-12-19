@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import pathlib
 import re
 import time
@@ -65,8 +66,41 @@ def load_config(paths: Iterable[str] = (), overrides: Iterable[str] = (), check_
             raise ValueError(f"--set expects key=value, got '{item}'")
         key, raw = item.split("=", 1)
         set_path(cfg, key.strip(), yaml.safe_load(raw))
+    apply_api_keys(cfg)
     validate(cfg, check_files=check_files)
     return cfg
+
+
+def _dotenv() -> dict:
+    """KEY=value lines of slosh-system/.env (ignored by git), if the file exists."""
+    path = ROOT / ".env"
+    out = {}
+    if path.exists():
+        for line in path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def apply_api_keys(cfg: dict) -> None:
+    """Fill models.<tier>.api_key from OLLAMA_API_KEY (environment, then .env) for tiers served by
+    Ollama Cloud, so the key never has to be written into a config file."""
+    key = os.environ.get("OLLAMA_API_KEY") or _dotenv().get("OLLAMA_API_KEY")
+    for tier in ("tier2", "tier3"):
+        t = cfg.get("models", {}).get(tier) or {}
+        if not t.get("api_key") and key and "ollama.com" in str(t.get("base_url", "")):
+            t["api_key"] = key
+
+
+def redacted(cfg: dict) -> dict:
+    """A copy of the config that is safe to write to disk or show: API keys replaced."""
+    out = copy.deepcopy(cfg)
+    for t in (out.get("models") or {}).values():
+        if isinstance(t, dict) and t.get("api_key"):
+            t["api_key"] = "***"
+    return out
 
 
 def validate(cfg: dict, check_files: bool = True) -> None:

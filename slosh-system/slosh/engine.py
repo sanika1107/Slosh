@@ -21,7 +21,8 @@ import traceback
 
 import aiohttp
 
-from .config import (add_common_args, load_calibration, load_config, run_dir, run_name, tag,
+from .sources.base import client_ssl_context
+from .config import (add_common_args, load_calibration, load_config, redacted, run_dir, run_name, tag,
                      topic_name)
 from .controller import Controller, auto_V
 from .estimator import summarize
@@ -419,7 +420,7 @@ class Engine:
         self.queues = {2: asyncio.PriorityQueue(), 3: asyncio.PriorityQueue()}
         kcfg = self.cfg["kafka"]
         self.log(f"run '{self.name}' policy={self.policy.name} topic={self.topic} V={self.V:.4g} ({self.V_note})")
-        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0)) as session:
+        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(limit=0, ssl=client_ssl_context())) as session:
             self.clients = {}
             for tier in self.policy.tiers:
                 client = LLMClient(self.cfg["models"][f"tier{tier}"], self.task, session, self.temps[tier])
@@ -496,7 +497,8 @@ def main(argv: list[str] | None = None) -> None:
     name = run_name(cfg)
     out = run_dir(cfg, name)
     topic = topic_name(cfg, name)
-    (out / "run_config.json").write_text(json.dumps({**cfg, "_resolved": {"run": name, "topic": topic}}, indent=2))
+    (out / "run_config.json").write_text(json.dumps({**redacted(cfg), "_resolved": {"run": name, "topic": topic}},
+                                                    indent=2))
     try:
         asyncio.run(Engine(cfg, name, out, topic).run())
     except KeyboardInterrupt:
