@@ -12,3 +12,6 @@ data/*.csv
 data/traces/*
 !data/traces/.gitkeep
 .DS_Store
+
+# secrets (Ollama Cloud API key)
+.env

@@ -41,6 +41,7 @@ models:
     api_key: null
     max_tokens: 1
     keep_alive: 60m
+    logprobs: true           # false = servers without log-probabilities (Ollama Cloud): label from the answer text, confidence 1.0
     temperature_scale: auto  # auto = use the value fitted by `python -m slosh.calibrate`, else 1.0
   tier3:                     # reference LLM
     backend: ollama
@@ -51,6 +52,7 @@ models:
     api_key: null
     max_tokens: 1
     keep_alive: 60m
+    logprobs: true
     temperature_scale: 1.0   # the reference model is never rescaled: its argmax defines the reference label
 
 window:

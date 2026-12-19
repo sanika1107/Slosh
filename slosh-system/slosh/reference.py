@@ -22,6 +22,7 @@ import time
 
 import aiohttp
 
+from .sources.base import client_ssl_context
 from .config import add_common_args, cache_dir, load_config, tag
 from .llm import LLMClient
 from .tasks import get_task, load_eval_items, pool_tag
@@ -106,7 +107,7 @@ async def label_pool(cfg: dict, limit: int | None = None, pool: str = "eval",
         if path.exists() and path.stat().st_size and not path.read_bytes().endswith(b"\n"):
             with open(path, "a", encoding="utf-8") as fh:
                 fh.write("\n")
-        async with aiohttp.ClientSession() as session:
+        async with aiohttp.ClientSession(connector=aiohttp.TCPConnector(ssl=client_ssl_context())) as session:
             client = LLMClient(tier, task, session, temperature=1.0)
             await client.check()
             with open(path, "a", encoding="utf-8") as fh:

@@ -1,0 +1,51 @@
+# Both LLM tiers on Ollama Cloud (https://ollama.com). Use it with every command:
+#   python -m slosh.calibrate --config configs/cloud.yaml
+#   python -m slosh.reference --config configs/cloud.yaml
+#   python -m slosh.run       --config configs/cloud.yaml --set policy.name=slosh --set workload.kind=flash
+#
+# The API key is read from OLLAMA_API_KEY (environment, or slosh-system/.env, which git ignores).
+# Never put it in this file.
+#
+# Ollama Cloud returns no log-probabilities, so both tiers run with `logprobs: false`: the label is
+# the option letter the model writes, with confidence 1.0. The small LLM therefore never defers to
+# the reference model on low confidence (docs/deviations.md, D-CLOUD-1).
+#
+# Models picked on 40 AG News items (Dec 2026): gemma4:31b 90% agreement with the dataset labels at
+# ~1.0 s per call; kimi-k2.6 98% at ~1.3 s. Ollama Cloud refuses too many concurrent requests (HTTP
+# 429), so concurrency stays modest.
+
+models:
+  tier2:
+    backend: ollama
+    base_url: https://ollama.com
+    model: gemma4:31b
+    concurrency: 4
+    timeout_s: 60
+    max_tokens: 4
+    logprobs: false
+    temperature_scale: 1.0
+  tier3:
+    backend: ollama
+    base_url: https://ollama.com
+    model: kimi-k2.6
+    concurrency: 4
+    timeout_s: 60
+    max_tokens: 4
+    logprobs: false
+    temperature_scale: 1.0
+
+dataset:
+  eval_items: 1500
+
+window:
+  length_s: 20
+  deadline_s: 10
+
+workload:
+  duration_s: 300
+  mmpp: {burst_factor: 4.0, mean_normal_s: 60, mean_burst_s: 30}
+  step: {at_s: 100, factor: 3.0}
+  flash: {at_s: 100, duration_s: 60, factor: 4.0, class: 1, class_share: 0.8}
+
+policy:
+  max_drain_s: 300

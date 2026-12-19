@@ -69,6 +69,20 @@ invariants I1–I10 the specification describes. The AG News workflow is unchang
     0/0 there) and NaN when no pair remains.
 15. **`ensure_sample`** sorts the drawn ids. The presentation order is the per-annotator shuffle.
 
+16. **D-CLOUD-1: LLMs on Ollama Cloud without log-probabilities (`configs/cloud.yaml`).** Ollama
+   Cloud (checked December 2026, native and OpenAI-compatible endpoints, 12 models) returns no
+   token log-probabilities, which §8.4 uses for the LLM confidence. With `models.<tier>.logprobs:
+   false` the model writes a short answer (`max_tokens: 4`, thinking off); the first option letter in
+   it is the label and its confidence is 1.0. Consequences: (a) the small LLM never defers to the
+   reference model on low confidence, so the `tau2` step of `slosh`, `static_cascade` and
+   `ocl_style` does nothing; (b) temperature scaling of the small LLM is off. The reference model
+   only supplies labels, so the reference labels, the audits and therefore the unbiasedness of the
+   window estimator are unaffected. The proxy still supplies a calibrated confidence, so routing
+   from Tier 1 is unchanged. Results from this configuration are labelled with the cloud model
+   names in `run_meta.json` and must be reported as a separate setting, not pooled with local runs.
+   The API key is read from `OLLAMA_API_KEY` (environment or the git-ignored `.env`) and is written
+   to `run_config.json` as `***`.
+
 ## Additions (not required, compatible)
 
 * `schedule.json` gains `start_epoch` and `max_send_lag_s` for every workload, not only `recorded`,
